@@ -87,7 +87,7 @@ export default class WebConfig extends Config {
   static assignDefaultValue(key: string, data: Partial<WebConfig>) {
     // 'words' are not included in Webconfig._defaults
     if (key === 'words') {
-      data[key] = {}; // Sans-Blabla: no default profanity list
+      data[key] = this._defaultWords;
     } else {
       data[key] = this._defaults[key];
     }
