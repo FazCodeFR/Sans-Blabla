@@ -1,3 +1,4 @@
+import DomPhraseFilter from '@APF/lib/DomPhraseFilter';
 import '@VENDOR/findAndReplaceDOMText.js';
 import Constants from '@APF/lib/Constants';
 import Domain from '@APF/Domain';
@@ -49,6 +50,9 @@ export default class WebFilter extends Filter {
   ) => void;
   shadowObserver: MutationObserver;
   stats: Statistics;
+  pendingNodes: Set<Node> = new Set();
+  phraseFilterTimeout: number;
+  pendingSince = 0;
   summary: Summary;
 
   //#region Class reference helpers
@@ -209,11 +213,6 @@ export default class WebFilter extends Filter {
   async cleanPage() {
     this.cfg = await this.Class.Config.load();
     this.log.setLevel(this.cfg.loggingLevel);
-
-    if (Object.keys(this.cfg.words).length === 0) {
-      this.log.warn('No words to filter. Exiting.');
-      return false;
-    }
 
     this.filterText = this.cfg.filterMethod !== this.Class.Constants.FILTER_METHODS.OFF;
     this.domain = this.Class.Domain.byHostname(this.hostname, this.cfg.domains);
@@ -459,6 +458,12 @@ export default class WebFilter extends Filter {
 
   processInitialPage() {
     this.processNode(document, this.wordlistId);
+    // While the page is loading a paragraph may be incomplete, so wait for the end
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => this.schedulePhraseFilter(document.documentElement));
+    } else {
+      this.schedulePhraseFilter(document.documentElement);
+    }
     this.updateCounterBadge();
   }
 
@@ -492,8 +497,30 @@ export default class WebFilter extends Filter {
   processMutations(mutations: MutationRecord[]) {
     for (const mutation of mutations) {
       this.processMutation(mutation);
+      if (mutation.type === 'characterData') this.schedulePhraseFilter(mutation.target);
+      else mutation.addedNodes.forEach((node) => this.schedulePhraseFilter(node));
     }
     this.updateCounterBadge();
+  }
+
+  // Wait for text to stop arriving before judging sentences
+  schedulePhraseFilter(node: Node) {
+    if (!this.filterText || document.readyState === 'loading') return;
+
+    this.pendingNodes.add(node);
+    // 200 ms of quiet, but never more than 1 s (for pages that keep changing)
+    this.pendingSince ||= Date.now();
+    const delay = Math.max(0, Math.min(200, this.pendingSince + 1000 - Date.now()));
+    window.clearTimeout(this.phraseFilterTimeout);
+    this.phraseFilterTimeout = window.setTimeout(() => {
+      this.pendingSince = 0;
+      const blocks = new Set<Node>();
+      for (const pending of this.pendingNodes) {
+        if (pending.isConnected) blocks.add(DomPhraseFilter.blockOf(pending));
+      }
+      this.pendingNodes.clear();
+      blocks.forEach((block) => DomPhraseFilter.clean(block));
+    }, delay);
   }
 
   processRemovedNode(node: Node) {}
