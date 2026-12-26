@@ -1,3 +1,4 @@
+import { FRENCH_WORDS } from './FrenchWords';
 import Constants from './Constants';
 import type { WordOptions } from './Word';
 
@@ -279,6 +280,7 @@ export default class Config {
       separators: Constants.FALSE,
       sub: 'what',
     },
+    ...FRENCH_WORDS,
   };
 
   // Extending: Sub classes should pass in additional config defaults
